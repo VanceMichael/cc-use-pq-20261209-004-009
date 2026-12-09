@@ -1,7 +1,8 @@
 import { code, CueError, hash, natural } from '../file/octets.js';
 import { decodeScore, MAX_TICK, type RGB } from '../file/score.js';
-import { admit, parseVenue, type Venue } from '../fixture/venue.js';
-import { compose } from '../timeline/compose.js';
+import { CalibrationLibrary, type CalibrationApplication, type CalibrationCard } from '../file/calibration.js';
+import { admit, parseVenue, type AdmittedTrack, type Venue } from '../fixture/venue.js';
+import { compose, type LampBasis } from '../timeline/compose.js';
 import { auditLoad, type PowerReport } from './load.js';
 
 export interface LampView {
@@ -11,13 +12,16 @@ export interface LampView {
   start: number;
   end: number;
   colour: RGB;
+  actualColour: RGB;
   tracks: string[];
+  basis: LampBasis;
 }
 
 export interface Rehearsal {
   edition: string;
   fingerprint: string;
   scores: { title: string; producer: string; fingerprint: string }[];
+  calibrations: CalibrationCard[];
   policy: { fixture: string; zone: string; circuit: string }[];
   horizon: number;
   outcome: 'clear' | 'attention' | 'blocked';
@@ -25,25 +29,57 @@ export interface Rehearsal {
   load: PowerReport[];
 }
 
-export function rehearse(input: unknown, packets: Buffer[]): Rehearsal {
+function resolveCalibrations(tracks: AdmittedTrack[], library: CalibrationLibrary): void {
+  for (const admitted of tracks) {
+    if (!library.covers(admitted.fixture)) {
+      continue;
+    }
+    const resolved = new Map<number, CalibrationApplication>();
+    for (const run of admitted.track.runs) {
+      const existing = resolved.get(run.colour);
+      if (existing) {
+        continue;
+      }
+      const measured = admitted.score.palette[run.colour];
+      const application = library.resolve(admitted.fixture, measured);
+      if (application) {
+        resolved.set(run.colour, application);
+      }
+    }
+    if (resolved.size) {
+      admitted.calibrations = resolved;
+    }
+  }
+}
+
+export function rehearse(
+  input: unknown,
+  packets: Buffer[],
+  library: CalibrationLibrary | undefined = undefined,
+): Rehearsal {
   natural(packets.length, 'number of score packets', 16, 1);
   const venue = parseVenue(input);
+  const cards = library?.cards ?? [];
   const received = packets.map(decodeScore);
   const tracks = admit(venue, received);
+  if (library) {
+    resolveCalibrations(tracks, library);
+  }
   const scores = [...new Map(received.map(row => [row.fingerprint,{ title: row.title,
     producer: row.producer, fingerprint: row.fingerprint }])).values()].sort((a,b) =>
       a.producer.localeCompare(b.producer) || a.title.localeCompare(b.title));
   const snapshot = compose(tracks);
   const load = auditLoad(venue,snapshot);
-  const fingerprint = hash(JSON.stringify([venue,scores])).toString('hex');
+  const fingerprint = hash(JSON.stringify([venue,scores,cards])).toString('hex');
   const horizon = snapshot.reduce((end,row) => Math.max(end,row.end),0);
   const outcome = load.some(row => row.blockedDuration > 0) ? 'blocked'
     : load.some(row => row.noticeDuration > 0) ? 'attention' : 'clear';
-  const lamps = snapshot.map(({ fixture, ...rest }) => ({
-    id: fixture.id, zone: fixture.zone, circuit:fixture.circuit, ...rest,
+  const lamps = snapshot.map(({ fixture, basis, ...rest }) => ({
+    id: fixture.id, zone: fixture.zone, circuit:fixture.circuit, basis, ...rest,
   }));
   const policy = venue.fixtures.map(row => ({ fixture:row.id, zone:row.zone, circuit:row.circuit }));
-  return { edition:venue.edition, fingerprint, scores, horizon, outcome, policy, lamps, load };
+  return { edition:venue.edition, fingerprint, scores, calibrations: cards,
+    horizon, outcome, policy, lamps, load };
 }
 
 export function viewAt(report: Rehearsal, tick: number, zone?: string) {
@@ -63,7 +99,9 @@ export function viewAt(report: Rehearsal, tick: number, zone?: string) {
     fingerprint: report.fingerprint,
     lamps: relevant.map(item => {
       const lit = active.get(item.fixture);
-      return { ...item, colour:lit?.colour ?? [0,0,0], tracks:lit?.tracks ?? [] };
+      return { ...item, colour:lit?.colour ?? [0,0,0],
+        actualColour:lit?.actualColour ?? [0,0,0],
+        tracks:lit?.tracks ?? [], basis:lit?.basis ?? null };
     }),
     power: report.load.map(circuit => {
       const span = circuit.spans.find(view => view.start <= tick && tick < view.end);

@@ -23,7 +23,9 @@ export interface PowerReport {
 function loadOf(slice: LampSlice): number {
   const ratings = slice.fixture.channels;
   let units = 0;
-  for (const [index, channel] of slice.colour.entries()) {
+  // Load always follows the measured colour, never an approved preview value:
+  // calibration cannot make an over-budget fixture pass.
+  for (const [index, channel] of slice.actualColour.entries()) {
     units += channel * ratings[index];
   }
   return units;

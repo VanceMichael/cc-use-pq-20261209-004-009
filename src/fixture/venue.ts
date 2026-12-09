@@ -1,4 +1,5 @@
 import { code, CueError, natural } from '../file/octets.js';
+import type { CalibrationApplication } from '../file/calibration.js';
 import type { Score, Track } from '../file/score.js';
 
 export interface Circuit {
@@ -26,6 +27,7 @@ export interface AdmittedTrack {
   fixture: Fixture;
   track: Track;
   score: Score & { fingerprint: string };
+  calibrations?: Map<number, CalibrationApplication>;
 }
 
 type RecordValue = Record<string, unknown>;

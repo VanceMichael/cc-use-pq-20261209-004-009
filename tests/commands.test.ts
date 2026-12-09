@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { interlude, packet, venue } from '../examples/scenes.js';
+import { interlude, modernGold, packet, venue, vintageGold } from '../examples/scenes.js';
 import { readAtMost, decodeJson, writeReport } from '../src/file/system.js';
 import { decodeScore } from '../src/file/score.js';
 
@@ -86,6 +86,86 @@ test('CLI packs an editable script before review and extracts a local selection'
   assert.equal(recorded.status,0);
   assert.deepEqual(recorded.body.lamps[0].colour,[247,218,31]);
   assert.equal(request('inspect',clip).body.title,'detail');
+});
+
+test('calibration cards normalize previews through the CLI while load keeps each measured basis', async t => {
+  const { home, room } = await work(t);
+  const modern = join(home, 'modern.cue');
+  const vintage = join(home, 'vintage.cue');
+  await writeFile(modern, packet(modernGold));
+  await writeFile(vintage, packet(vintageGold));
+  const cardDir = join(home, 'cards');
+  await mkdir(cardDir);
+  const standard = join(cardDir, 'goldstandard.json');
+  const legacy = join(cardDir, 'goldlegacy.json');
+  await writeFile(standard, JSON.stringify({
+    card: 'goldstandard', version: 'v3', edition: 'walk-v1', fixtures: ['arch'],
+    entries: [{ name: 'gold', approved: [255, 224, 32], tolerance: 12 }],
+  }));
+  await writeFile(legacy, JSON.stringify({
+    card: 'goldlegacy', version: 'v1', edition: 'walk-v1', fixtures: ['steps'],
+    entries: [{ name: 'gold', approved: [255, 224, 32], tolerance: 20 }],
+  }));
+  const listed = request('cards', standard, legacy);
+  assert.equal(listed.status, 0);
+  assert.deepEqual(listed.body.map((row: { id: string }) => row.id), ['goldstandard', 'goldlegacy']);
+  const raw = request('frame', room, '4', 'ALL', modern, vintage);
+  const calibrated = request('frame', room, '4', 'ALL', '--card', cardDir, modern, vintage);
+  assert.equal(raw.status, 0);
+  assert.equal(calibrated.status, 0);
+  const rawArch = raw.body.lamps.find((row: { fixture: string }) => row.fixture === 'arch');
+  const calArch = calibrated.body.lamps.find((row: { fixture: string }) => row.fixture === 'arch');
+  const calSteps = calibrated.body.lamps.find((row: { fixture: string }) => row.fixture === 'steps');
+  assert.deepEqual(rawArch.colour, [255, 225, 34]);
+  assert.deepEqual(calArch.colour, [255, 224, 32]);
+  assert.deepEqual(calArch.actualColour, [255, 225, 34]);
+  assert.deepEqual(calSteps.colour, [255, 224, 32]);
+  assert.deepEqual(calSteps.actualColour, [246, 214, 40]);
+  assert.notEqual(calArch.basis.amount, calSteps.basis.amount);
+  assert.equal(calArch.basis.calibrated[0].card, 'goldstandard');
+  const report = join(home, 'report.json');
+  const audited = request('audit', room, report, '--card', standard, '--card', legacy, modern, vintage);
+  // The measured gold basis exceeds the hard budget even though its preview is
+  // approved: calibration never hides the simulation load.
+  assert.equal(audited.status, 2);
+  assert.deepEqual(audited.body.cards, ['goldlegacy@v1', 'goldstandard@v3']);
+  const saved = JSON.parse(await readFile(report, 'utf8'));
+  assert.deepEqual(saved.lamps.find((row: { id: string }) => row.id === 'arch').colour, [255, 224, 32]);
+  assert.equal(saved.lamps.find((row: { id: string }) => row.id === 'steps').basis.calibrated[0].card, 'goldlegacy');
+});
+
+test('misplaced, missing and corrupt calibration cards fail with their location and spare the report', async t => {
+  const { home, room } = await work(t);
+  const modern = join(home, 'modern.cue');
+  await writeFile(modern, packet(modernGold));
+  const report = join(home, 'report.json');
+  const good = request('audit', room, report, modern);
+  assert.equal(good.status, 2);
+  const baseline = await readFile(report, 'utf8');
+  const corrupt = join(home, 'broken-card.json');
+  await writeFile(corrupt, '{broken');
+  assert.match(request('audit', room, report, '--card', corrupt, modern).body.error, new RegExp(corrupt));
+  assert.match(request('audit', room, report, '--card', join(home, 'absent.json'), modern).body.error,
+    /cannot open calibration source/);
+  const oldEdition = join(home, 'old-card.json');
+  await writeFile(oldEdition, JSON.stringify({
+    card: 'oldcard', version: 'v1', edition: 'walk-v0', fixtures: ['arch'],
+    entries: [{ name: 'gold', approved: [255, 224, 32], tolerance: 20 }],
+  }));
+  const rejected = request('audit', room, report, '--card', oldEdition, modern);
+  assert.equal(rejected.status, 1);
+  assert.match(rejected.body.error, /targets venue walk-v0/);
+  assert.match(rejected.body.error, /old-card\.json/);
+  // A card that does not cover the fixture cannot approve an out-of-range value.
+  const strict = join(home, 'strict-card.json');
+  await writeFile(strict, JSON.stringify({
+    card: 'strictcard', version: 'v1', edition: 'walk-v1', fixtures: ['arch'],
+    entries: [{ name: 'gold', approved: [1, 2, 3], tolerance: 0 }],
+  }));
+  const denied = request('audit', room, report, '--card', strict, modern);
+  assert.equal(denied.status, 1);
+  assert.match(denied.body.error, /outside the tolerance of every approved card/);
+  assert.equal(await readFile(report, 'utf8'), baseline);
 });
 
 test('filesystem reading checks real size and preserves original data during a failed replace', async t => {

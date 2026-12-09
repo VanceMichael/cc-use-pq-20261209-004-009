@@ -9,11 +9,18 @@
 - `npm start -- pack SCRIPT PACK` 把 JSON 节目转换为自有位编码格式。
 - `npm start -- inspect PACK` 核对文件长度、摘要、内层条目和字段，再打印解码结果。
 - `npm start -- catalogue VENUE` 检查场地表并打印顺序稳定的场地资料。
-- `npm start -- audit VENUE REPORT PACK...` 合成节目和预算报告。预测值超过硬限会保存完整报告并退出 2。输入无效则返回 1，既有报告继续可用。
-- `npm start -- frame VENUE TICK ZONE-OR-ALL PACK...` 查彩排节拍处的颜色、节目出处和负载。
-- `npm start -- evidence VENUE FROM TO PACK...` 查看半开范围内的负载峰值、涉及装置及暗场，区分主动安排的黑场和未安排的区域。
+- `npm start -- cards CARD-OR-DIR...` 核对批准色卡并打印其适用装置、标准预览值和色差。
+- `npm start -- audit VENUE REPORT [--card CARD-OR-DIR]... PACK...` 合成节目和预算报告。预测值超过硬限会保存完整报告并退出 2。输入无效则返回 1，既有报告继续可用。`--card` 可重复，参数可为文件或只含色卡 JSON 的目录。
+- `npm start -- frame VENUE TICK ZONE-OR-ALL [--card CARD-OR-DIR]... PACK...` 查彩排节拍处的颜色、节目出处和负载。
+- `npm start -- evidence VENUE FROM TO [--card CARD-OR-DIR]... PACK...` 查看半开范围内的负载峰值、涉及装置及暗场，区分主动安排的黑场和未安排的区域。
 - `npm start -- extract PACK OUT TITLE FROM TO [TRACK...]` 从一个包提取范围到同场地的新节目，节拍按范围起点平移，并报告原位置。
-- `npm start -- compare VENUE BEFORE-PACK... -- AFTER-PACK...` 在相同预算与装置位置下比较两套节目，列出颜色、出处及支路负载变化。
+- `npm start -- compare VENUE [--card CARD-OR-DIR]... BEFORE-PACK... -- AFTER-PACK...` 在相同预算与装置位置下比较两套节目，列出颜色、出处及支路负载变化。
+
+## 色卡校正
+
+色卡是独立于节目包的批准文档，包含色卡 `card`、`version`、适用的场地 `edition`、适用装置列表 `fixtures`，以及若干颜色条目：名称 `name`、批准的标准预览值 `approved`（三通道 0 至 255）和该装置允许的逐通道色差 `tolerance`。运作人员只能把色卡用于其适用装置；节目实测值落在色差内才会被校正为标准预览值，超出任何适用色卡范围的值直接拒绝，不能借校正获得通过。两张色卡对同一实测值给出同等接近的条目时按冲突处理，不静默选择。
+
+校正只改变预览颜色。负载始终按节目色板的实测颜色与装置渠道估算值计算：两个年代的同名金色可以在预览中归一为同一个批准值，但每台装置报告各自的 `basis`（逐通道实测值、额定值和估算单位）以及所用色卡和版本，不会把同一个数字套用两次。相加轨在重叠区间先合成、限幅，再按实测合成色计算模拟负荷，校正不会让超预算的组合通过。色卡的场地版本不符、标识重复、适用装置缺失或 JSON 损坏都会报错并标出文件位置；旧报告保存当时的场地、节目和色卡解释，晚到的色卡不会改写既有报告，失败的审计也不会覆盖原报告。
 
 ## 输入
 

@@ -1,0 +1,9 @@
+{
+  "card": "gold-legacy",
+  "version": "v1",
+  "edition": "walk-v1",
+  "fixtures": ["steps"],
+  "entries": [
+    { "name": "gold", "approved": [255, 224, 32], "tolerance": 20 }
+  ]
+}

@@ -39,6 +39,32 @@ export const interlude: Score = {
     { fixture:'tree',label:'branches',start:10,mode:'add',runs:[{ duration:10,colour:1,level:63 }] },
   ],
 };
+
+// Two creative generations export the same named gold from different era cards.
+// The approved preview value is identical, but each team keeps its own measured
+// RGB, so the per-fixture load basis must never be copied between them.
+export const modernGold: Score = {
+  edition:'walk-v1',
+  title:'modern-gold',
+  producer:'paper',
+  palette:[[255,225,34]],
+  tracks:[
+    { fixture:'arch',label:'gold-wash',start:0,mode:'add',
+      runs:[{ duration:8,colour:0,level:63 }] },
+  ],
+};
+
+export const vintageGold: Score = {
+  edition:'walk-v1',
+  title:'vintage-gold',
+  producer:'thread',
+  palette:[[246,214,40]],
+  tracks:[
+    { fixture:'steps',label:'gold-wash',start:0,mode:'add',
+      runs:[{ duration:8,colour:0,level:63 }] },
+  ],
+};
+
 export function packet(score: Score = opening): Buffer {
   return encodeScore(structuredClone(score));
 }
